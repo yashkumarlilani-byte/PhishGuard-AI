@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PhishGuard | ML Phishing URL Detector</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>PhishGuard ML</h1>
+            <p>Machine Learning Phishing URL Classifier &amp; Model Evaluation System</p>
+        </div>
+        <span class="badge-rf">Random Forest Classifier (300 Trees)</span>
+    </header>
+
+    {% if error_message %}
+    <div class="alert-error">
+        <strong>Setup Required:</strong> {{ error_message }}
+    </div>
+    {% endif %}
+
+    <!-- URL Scanner Form -->
+    <section class="card">
+        <h2>Analyze a URL</h2>
+        <form method="POST" action="/" class="scan-form" id="scanForm">
+            <input type="text" name="url" id="urlInput" placeholder="Enter URL to scan (e.g., https://www.google.com or http://paypal-security-update-confirm.com/signin)" value="{{ submitted_url }}" required>
+            <button type="submit">Scan URL</button>
+        </form>
+        <div class="quick-samples">
+            <span>Quick Test URLs:</span>
+            <button type="button" class="sample-btn" onclick="fillUrl('https://www.google.com')">Legitimate: google.com</button>
+            <button type="button" class="sample-btn" onclick="fillUrl('https://github.com/login')">Legitimate: github.com</button>
+            <button type="button" class="sample-btn" onclick="fillUrl('http://paypal-security-update-confirm.com/signin')">Phishing: paypal-security...</button>
+            <button type="button" class="sample-btn" onclick="fillUrl('http://192.168.1.45/banking/login.php?user=admin')">Phishing: IP Login</button>
+        </div>
+    </section>
+
+    <!-- Prediction Result & Extracted Features -->
+    {% if result %}
+    <section class="card">
+        <h2>ML Prediction Result</h2>
+        <div class="result-grid">
+            <div>
+                {% if not result.valid %}
+                <div class="verdict-box verdict-invalid">
+                    <div class="verdict-title">{{ result.verdict }}</div>
+                    <p>Input: <code>{{ result.submitted_url }}</code></p>
+                </div>
+                {% elif result.verdict == 'Potentially Phishing' %}
+                <div class="verdict-box verdict-phishing">
+                    <div class="verdict-title" style="color:#f87171;">{{ result.verdict }}</div>
+                    <p>Phishing Probability Score: <strong>{{ result.risk_score }}%</strong></p>
+                    <div class="score-bar-bg">
+                        <div class="score-bar-fill" style="width: {{ result.risk_score }}%; background: #ef4444;"></div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="verdict-box verdict-safe">
+                    <div class="verdict-title" style="color:#4ade80;">{{ result.verdict }}</div>
+                    <p>Phishing Probability Score: <strong>{{ result.risk_score }}%</strong></p>
+                    <div class="score-bar-bg">
+                        <div class="score-bar-fill" style="width: {{ result.risk_score }}%; background: #22c55e;"></div>
+                    </div>
+                </div>
+                {% endif %}
+
+                <h3 style="font-size:1rem; margin-bottom:8px;">Analysis Indicators</h3>
+                <ul class="indicators-list">
+                    {% for item in result.indicators %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+                <p class="disclaimer">Note: Score represents the Random Forest classifier's estimated phishing probability based on URL lexical features.</p>
+            </div>
+
+            {% if result.features %}
+            <div>
+                <h3 style="font-size:1rem; margin-bottom:8px;">Extracted 11 Numerical Features (<code>ml/features.py</code>)</h3>
+                <table class="features-table">
+                    <thead>
+                        <tr>
+                            <th>Feature Name</th>
+                            <th>Extracted Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for k, v in result.features.items() %}
+                        <tr>
+                            <td><code>{{ k }}</code></td>
+                            <td><strong>{{ v }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- Model Evaluation Metrics -->
+    <section class="card">
+        <h2>Random Forest Model Evaluation (80/20 Train-Test Split)</h2>
+        {% if metrics %}
+        <p style="color:#94a3b8; font-size:0.9rem; margin-bottom:14px;">
+            Dataset: <strong>{{ metrics.total_samples }}</strong> unique URLs |
+            Training Set (80%): <strong>{{ metrics.train_samples }}</strong> |
+            Testing Set (20%): <strong>{{ metrics.test_samples }}</strong>
+        </p>
+        <div class="metrics-cards">
+            <div class="metric-tile">
+                <div class="val">{{ metrics.accuracy }}%</div>
+                <div class="lbl">Accuracy</div>
+            </div>
+            <div class="metric-tile">
+                <div class="val">{{ metrics.precision }}%</div>
+                <div class="lbl">Precision</div>
+            </div>
+            <div class="metric-tile">
+                <div class="val">{{ metrics.recall }}%</div>
+                <div class="lbl">Recall</div>
+            </div>
+            <div class="metric-tile">
+                <div class="val">{{ metrics.f1_score }}%</div>
+                <div class="lbl">F1-Score</div>
+            </div>
+        </div>
+
+        <div class="eval-flex">
+            <div>
+                <h3 style="font-size:1rem; margin-bottom:8px;">Confusion Matrix</h3>
+                <img src="{{ url_for('static', filename='confusion_matrix.png') }}" alt="Confusion Matrix" class="cm-img">
+            </div>
+            <div>
+                <h3 style="font-size:1rem; margin-bottom:8px;">Feature Importances</h3>
+                <table class="features-table">
+                    <thead>
+                        <tr>
+                            <th>Feature</th>
+                            <th>Importance Weight</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for feat, imp in metrics.feature_importances.items() %}
+                        <tr>
+                            <td><code>{{ feat }}</code></td>
+                            <td>{{ (imp * 100) | round(2) }}%</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% else %}
+        <p style="color:#fbbf24;">Model metrics not generated yet. Run <code>python -m ml.train_model</code> first.</p>
+        {% endif %}
+    </section>
+
+    <!-- SQLite Scan History -->
+    <section class="card">
+        <h2>Recent Scan History (SQLite: <code>phishguard.db</code>)</h2>
+        {% if history %}
+        <div style="overflow-x:auto;">
+            <table class="history-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Submitted URL</th>
+                        <th>ML Verdict</th>
+                        <th>Phishing Score</th>
+                        <th>Timestamp</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in history %}
+                    <tr>
+                        <td>#{{ row.id }}</td>
+                        <td><code>{{ row.submitted_url }}</code></td>
+                        <td>
+                            {% if row.verdict == 'Potentially Phishing' %}
+                            <span class="pill-danger">{{ row.verdict }}</span>
+                            {% else %}
+                            <span class="pill-safe">{{ row.verdict }}</span>
+                            {% endif %}
+                        </td>
+                        <td><strong>{{ row.risk_score }}%</strong></td>
+                        <td>{{ row.created_at }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p style="color:#94a3b8;">No URLs scanned yet. Submit a URL above to log it into SQLite.</p>
+        {% endif %}
+    </section>
+</div>
+
+<script>
+function fillUrl(sample) {
+    document.getElementById('urlInput').value = sample;
+}
+</script>
+</body>
+</html>
